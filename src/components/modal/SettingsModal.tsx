@@ -61,6 +61,7 @@ import { selectPlayerChromeSettingsSnapshot, usePlayerChromeSettingsStore } from
 import { selectThemeSettingsSnapshot, useThemeSettingsStore } from '../../stores/useThemeSettingsStore';
 import { selectDesktopSettingsSnapshot, useDesktopSettingsStore } from '../../stores/useDesktopSettingsStore';
 import { useSettingsModalStore } from '../../stores/useSettingsModalStore';
+import { clearWebAiConnection, readWebAiConnection, saveWebAiConnection } from '../../stores/useWebAiConnectionStore';
 import { setNavidromeEnabledState, useLibraryStore } from '../../stores/useLibraryStore';
 
 const DEFAULT_OPENAI_TEMPERATURE = '0.7';
@@ -465,6 +466,12 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     useEffect(() => {
         const electron = (window as any).electron;
         if (!electron) {
+            const web = readWebAiConnection();
+            if (web) {
+                setElectronSettings(prev => ({ ...prev, AI_PROVIDER: 'openai', AI_PROVIDER_PRESET: web.providerPreset, OPENAI_API_URL: web.apiUrl, OPENAI_API_MODEL: web.model, OPENAI_API_TEMPERATURE: web.temperature }));
+                setSavedElectronAiCredentials(prev => ({ ...prev, AI_PROVIDER: 'openai', OPENAI_API_KEY: true }));
+            }
+            setElectronSettingsLoaded(true);
             return;
         }
         setIsElectron(true);
@@ -554,6 +561,16 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     };
 
     const saveElectronSettings = async () => {
+        if (!(window as any).electron) {
+            const draft = electronSettings.OPENAI_API_KEY.trim();
+            const existing = readWebAiConnection();
+            saveWebAiConnection({ apiUrl: electronSettings.OPENAI_API_URL, apiKey: draft || existing?.apiKey || '', model: electronSettings.OPENAI_API_MODEL, temperature: String(electronSettings.OPENAI_API_TEMPERATURE), providerPreset: electronSettings.AI_PROVIDER_PRESET });
+            setSavedElectronAiCredentials(prev => ({ ...prev, AI_PROVIDER: 'openai', OPENAI_API_KEY: Boolean(draft || existing?.apiKey) }));
+            setElectronSettings(prev => ({ ...prev, OPENAI_API_KEY: '' }));
+            setElectronSaveStatus('saved');
+            setTimeout(() => setElectronSaveStatus('idle'), 2000);
+            return;
+        }
         if ((window as any).electron) {
             // What is saved is the number that was typed, so "0,7" is kept as 0.7 and the main process
             // reads it as that; anything that is not a number from 0 to 2 falls back to the default.
@@ -607,6 +624,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
 
     const handleClearAiApiKey = async (key: 'GEMINI_API_KEY' | 'OPENAI_API_KEY') => {
         if (!window.electron?.saveSettings) {
+            clearWebAiConnection();
+            setSavedElectronAiCredentials(prev => ({ ...prev, OPENAI_API_KEY: false }));
+            setElectronSettings(prev => ({ ...prev, [key]: '' }));
             return;
         }
         const settings = await window.electron.saveSettings(key, '');
