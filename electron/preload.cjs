@@ -194,7 +194,7 @@ contextBridge.exposeInMainWorld('electron', {
     removeLocalCoverAsset: (assetId) => ipcRenderer.invoke('remove-local-cover-asset', assetId),
     clearLocalCoverAssets: () => ipcRenderer.invoke('clear-local-cover-assets'),
     generateTheme: (lyricsText, options) => ipcRenderer.invoke('generate-theme', lyricsText, options),
-    segmentLyrics: (lines) => ipcRenderer.invoke('segment-lyrics', lines),
+    segmentLyrics: (lines, options) => ipcRenderer.invoke('segment-lyrics', lines, options),
     testAiConnection: (settings) => ipcRenderer.invoke('ai-test-connection', settings),
     listAiModels: (settings) => ipcRenderer.invoke('ai-list-models', settings),
     fetchLyricProxy: (url, init) => ipcRenderer.invoke('lyric-proxy-fetch', url, init),
