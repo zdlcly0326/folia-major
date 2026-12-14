@@ -4,6 +4,7 @@ import { runAttempts } from '../shared/ai/attemptRunner.mjs';
 import { MAX_ERROR_BODY_CHARS, buildCompatibleBody, exhaustedByReasoning, withErrorHint } from '../shared/ai/compatibleBody.mjs';
 import { getAiAdapter, resolveAiConnection } from '../shared/ai/providerRegistry.mjs';
 import { sanitizeDualTheme } from "../shared/themeSanitizer.mjs";
+import { expandLightOnlyTheme, lightOnlyThemeSchema, readAiGenerationOptions, resolveThemeSystemPrompt, themeSchemaPromptSuffix } from "../shared/aiGenerationOptions.mjs";
 // 当前文件：Vercel OpenAI 兼容主题生成函数的 TypeScript 源文件。
 export const config = {
     runtime: 'edge', // Use edge runtime for fetch support
@@ -226,7 +227,7 @@ const extractResponseContentText = (message) => {
  * whose reasoning switch is rejected by name, or whose reasoning ate the budget, gives way to the
  * next. Any other failure is thrown as the provider's own error line.
  */
-const requestThemeContent = async ({ apiUrl, apiKey, model, adapterId, temperature, systemPrompt, sourcePrompt }) => {
+const requestThemeContent = async ({ apiUrl, apiKey, model, adapterId, temperature, systemPrompt, sourcePrompt, schema }) => {
     const adapter = getAiAdapter(adapterId);
     return runAttempts({
         adapter,
@@ -249,7 +250,7 @@ const requestThemeContent = async ({ apiUrl, apiKey, model, adapterId, temperatu
                     attempt,
                     systemPrompt,
                     sourcePrompt,
-                    schema: THEME_JSON_SCHEMA,
+                    schema,
                     schemaName: THEME_JSON_SCHEMA_NAME,
                     budget: budgetFor('theme', THEME_MAX_OUTPUT_TOKENS, attempt),
                     temperature,
@@ -296,7 +297,9 @@ export default async function handler(req) {
         });
     }
     try {
-        const { lyricsText, isPureMusic = false, songTitle } = await req.json();
+        const body = await req.json();
+        const { lyricsText, isPureMusic = false, songTitle } = body;
+        const generationOptions = readAiGenerationOptions(body);
         if (!lyricsText) {
             return new Response(JSON.stringify({ error: 'Missing lyricsText' }), {
                 status: 400,
@@ -326,10 +329,13 @@ export default async function handler(req) {
         }
         // Limit text to avoid token limits if lyrics are huge
         const snippet = lyricsText.slice(0, 2000);
-        const systemPrompt = buildThemeSystemPrompt(true);
+        const schema = generationOptions.lightOnlyTheme ? lightOnlyThemeSchema(THEME_JSON_SCHEMA) : THEME_JSON_SCHEMA;
+        const systemPrompt = generationOptions.customThemePrompt || generationOptions.lightOnlyTheme
+            ? `${resolveThemeSystemPrompt(buildThemeSystemPrompt(false), generationOptions)}${themeSchemaPromptSuffix(schema)}`
+            : buildThemeSystemPrompt(true);
         const sourcePrompt = buildThemeSourcePrompt(snippet, isPureMusic, songTitle);
         const content = await requestThemeContent({
-            apiUrl, apiKey, model, adapterId: connection.adapterId, temperature, systemPrompt, sourcePrompt,
+            apiUrl, apiKey, model, adapterId: connection.adapterId, temperature, systemPrompt, sourcePrompt, schema,
         });
         // Attempt to parse JSON
         let dualTheme;
@@ -339,7 +345,7 @@ export default async function handler(req) {
             jsonStr = jsonStr.replace(/^```(json)?\n/, '').replace(/\n```$/, '');
         }
         try {
-            dualTheme = sanitizeDualTheme(JSON.parse(jsonStr));
+            dualTheme = sanitizeDualTheme(expandLightOnlyTheme(JSON.parse(jsonStr)));
         }
         catch (e) {
             console.error("Failed to parse JSON from AI response:", jsonStr);

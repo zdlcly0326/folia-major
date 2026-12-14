@@ -1,4 +1,4 @@
-import { SegmentationRequestError, readSegmentationLines, segmentLyricLines, } from '../shared/lyricSegmentationService.mjs';
+import { SegmentationRequestError, readSegmentationLines, readSegmentationOptions, segmentLyricLines, } from '../shared/lyricSegmentationService.mjs';
 // 当前文件：Vercel 歌词分词函数的 TypeScript 源文件。
 // 与主题生成不同，这里只有一个端点：provider 在 shared/lyricSegmentationService.mjs 内部按
 // 部署配置的 env 分支，客户端不需要知道服务端接的是哪家模型。
@@ -14,8 +14,9 @@ export default async function handler(req) {
         return json({ error: 'Method Not Allowed' }, 405);
     }
     try {
-        const lines = readSegmentationLines(await req.json());
-        const segmented = await segmentLyricLines(lines, process.env);
+        const body = await req.json();
+        const lines = readSegmentationLines(body);
+        const segmented = await segmentLyricLines(lines, process.env, fetch, readSegmentationOptions(body));
         return json({ lines: segmented }, 200);
     }
     catch (error) {
