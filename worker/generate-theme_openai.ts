@@ -335,6 +335,7 @@ export async function handleGenerateOpenAITheme(request: Request, env: WorkerEnv
             songTitle?: string;
             lightOnlyTheme?: boolean;
             customThemePrompt?: string;
+            webAiConnection?: { apiUrl?: string; apiKey?: string; model?: string; temperature?: string } | null;
         };
         const { lyricsText, isPureMusic = false, songTitle } = body;
         const generationOptions = readAiGenerationOptions(body);
@@ -343,17 +344,18 @@ export async function handleGenerateOpenAITheme(request: Request, env: WorkerEnv
             return Response.json({ error: 'Missing lyricsText' }, { status: 400 });
         }
 
-        const apiKey = env.OPENAI_API_KEY;
+        const webConn = body.webAiConnection?.apiKey ? body.webAiConnection : null;
+        const apiKey = webConn?.apiKey || env.OPENAI_API_KEY;
         // The provider comes from the address's host, the same registry the desktop uses; this
         // route speaks only the OpenAI-compatible protocol, so anything else is the custom adapter.
         const connection = resolveAiConnection({
             AI_PROVIDER: 'openai',
-            OPENAI_API_URL: env.OPENAI_API_URL,
-            OPENAI_API_MODEL: env.OPENAI_API_MODEL,
+            OPENAI_API_URL: webConn?.apiUrl || env.OPENAI_API_URL,
+            OPENAI_API_MODEL: webConn?.model || env.OPENAI_API_MODEL,
         }, { protocols: ['openai'] });
-        const apiUrl = normalizeOpenAIChatCompletionsUrl(env.OPENAI_API_URL);
+        const apiUrl = normalizeOpenAIChatCompletionsUrl(webConn?.apiUrl || env.OPENAI_API_URL);
         const model = connection.model;
-        const configuredTemperature = Number.parseFloat(env.OPENAI_API_TEMPERATURE?.trim() || '');
+        const configuredTemperature = Number.parseFloat((webConn?.temperature || env.OPENAI_API_TEMPERATURE)?.trim() || '');
         const temperature = Number.isFinite(configuredTemperature) && configuredTemperature >= 0 && configuredTemperature <= 2
             ? configuredTemperature
             : DEFAULT_OPENAI_TEMPERATURE;
