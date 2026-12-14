@@ -1,6 +1,7 @@
 import {
     SegmentationRequestError,
     readSegmentationLines,
+    readSegmentationOptions,
     segmentLyricLines,
 } from '../shared/lyricSegmentationService.mjs';
 
@@ -28,8 +29,9 @@ export async function handleSegmentLyrics(request: Request, env: SegmentLyricsEn
     }
 
     try {
-        const lines = readSegmentationLines(await request.json());
-        const segmented = await segmentLyricLines(lines, env);
+        const body = await request.json();
+        const lines = readSegmentationLines(body);
+        const segmented = await segmentLyricLines(lines, env, fetch, readSegmentationOptions(body));
         return json({ lines: segmented }, 200);
     } catch (error) {
         const status = error instanceof SegmentationRequestError ? error.status : 500;
