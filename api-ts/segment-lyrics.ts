@@ -25,7 +25,9 @@ export default async function handler(req: Request) {
     try {
         const body = await req.json();
         const lines = readSegmentationLines(body);
-        const segmented = await segmentLyricLines(lines, process.env, fetch, readSegmentationOptions(body));
+        const wc = (body as any)?.webAiConnection;
+        const segEnv = wc?.apiKey ? { ...process.env, AI_PROVIDER: 'openai', OPENAI_API_KEY: wc.apiKey, OPENAI_API_URL: wc.apiUrl || process.env.OPENAI_API_URL, OPENAI_API_MODEL: wc.model || process.env.OPENAI_API_MODEL, OPENAI_API_TEMPERATURE: wc.temperature || process.env.OPENAI_API_TEMPERATURE } : process.env;
+        const segmented = await segmentLyricLines(lines, segEnv, fetch, readSegmentationOptions(body));
         return json({ lines: segmented }, 200);
     } catch (error) {
         const status = error instanceof SegmentationRequestError ? error.status : 500;
