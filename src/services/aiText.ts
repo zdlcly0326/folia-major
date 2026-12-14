@@ -3,6 +3,7 @@ import { applyStoredAnimationIntensityToDualTheme } from "./themePreferences";
 import { sanitizeDualTheme } from "./themeSanitizer";
 import { getWebAiProvider, type WebAiProvider } from "./runtimeConfig";
 import { readAiGenerationRequestOptions } from '../stores/useAiGenerationSettingsStore';
+import { readWebAiConnection } from '../stores/useWebAiConnectionStore';
 export {
   AI_PROVIDER_PRESETS,
   inferAiProviderFromUrl,
@@ -80,12 +81,13 @@ export const generateThemeFromLyrics = async (
       return sanitizeDualTheme(dualTheme);
     }
 
-    const response = await fetch(themeRoute(getWebAiProvider()), {
+    const webAiConnection = readWebAiConnection();
+    const response = await fetch(webAiConnection ? THEME_ROUTES.openai : themeRoute(getWebAiProvider()), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ lyricsText, ...options, ...generationOptions }),
+      body: JSON.stringify({ lyricsText, ...options, ...generationOptions, webAiConnection }),
     });
 
     if (!response.ok) {
@@ -165,7 +167,7 @@ export const requestLyricSegmentation = async (lines: string[], signal?: AbortSi
   const response = await fetch(SEGMENTATION_ROUTE, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ lines, customSegmentationPrompt }),
+    body: JSON.stringify({ lines, customSegmentationPrompt, webAiConnection: readWebAiConnection() }),
     signal,
   });
 
