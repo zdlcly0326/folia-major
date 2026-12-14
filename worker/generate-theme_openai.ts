@@ -4,6 +4,7 @@ import { runAttempts } from '../shared/ai/attemptRunner.mjs';
 import { MAX_ERROR_BODY_CHARS, buildCompatibleBody, exhaustedByReasoning, withErrorHint } from '../shared/ai/compatibleBody.mjs';
 import { getAiAdapter, resolveAiConnection } from '../shared/ai/providerRegistry.mjs';
 import { sanitizeDualTheme } from '../shared/themeSanitizer.mjs';
+import { expandLightOnlyTheme, lightOnlyThemeSchema, readAiGenerationOptions, resolveThemeSystemPrompt, themeSchemaPromptSuffix } from '../shared/aiGenerationOptions.mjs';
 
 type WorkerEnv = {
     OPENAI_API_KEY?: string;
@@ -252,8 +253,8 @@ const extractResponseContentText = (message: { content?: unknown; refusal?: unkn
  * next. Any other failure is thrown as the provider's own error line.
  */
 const requestThemeContent = async (
-    { apiUrl, apiKey, model, adapterId, temperature, systemPrompt, sourcePrompt }:
-    { apiUrl: string; apiKey: string; model: string; adapterId: string; temperature: number; systemPrompt: string; sourcePrompt: string; },
+    { apiUrl, apiKey, model, adapterId, temperature, systemPrompt, sourcePrompt, schema }:
+    { apiUrl: string; apiKey: string; model: string; adapterId: string; temperature: number; systemPrompt: string; sourcePrompt: string; schema: object; },
 ) => {
     const adapter = getAiAdapter(adapterId)!;
     return runAttempts({
@@ -277,7 +278,7 @@ const requestThemeContent = async (
                     attempt,
                     systemPrompt,
                     sourcePrompt,
-                    schema: THEME_JSON_SCHEMA,
+                    schema,
                     schemaName: THEME_JSON_SCHEMA_NAME,
                     budget: budgetFor('theme', THEME_MAX_OUTPUT_TOKENS, attempt),
                     temperature,
@@ -328,11 +329,15 @@ export async function handleGenerateOpenAITheme(request: Request, env: WorkerEnv
     }
 
     try {
-        const { lyricsText, isPureMusic = false, songTitle } = await request.json() as {
+        const body = await request.json() as {
             lyricsText?: string;
             isPureMusic?: boolean;
             songTitle?: string;
+            lightOnlyTheme?: boolean;
+            customThemePrompt?: string;
         };
+        const { lyricsText, isPureMusic = false, songTitle } = body;
+        const generationOptions = readAiGenerationOptions(body);
 
         if (!lyricsText) {
             return Response.json({ error: 'Missing lyricsText' }, { status: 400 });
@@ -360,11 +365,14 @@ export async function handleGenerateOpenAITheme(request: Request, env: WorkerEnv
 
         // Limit text to avoid token limits if lyrics are huge
         const snippet = lyricsText.slice(0, 2000);
-        const systemPrompt = buildThemeSystemPrompt(true);
+        const schema = generationOptions.lightOnlyTheme ? lightOnlyThemeSchema(THEME_JSON_SCHEMA) : THEME_JSON_SCHEMA;
+        const systemPrompt = generationOptions.customThemePrompt || generationOptions.lightOnlyTheme
+            ? `${resolveThemeSystemPrompt(buildThemeSystemPrompt(false), generationOptions)}${themeSchemaPromptSuffix(schema)}`
+            : buildThemeSystemPrompt(true);
         const sourcePrompt = buildThemeSourcePrompt(snippet, isPureMusic, songTitle);
 
         const content = await requestThemeContent({
-            apiUrl, apiKey, model, adapterId: connection.adapterId, temperature, systemPrompt, sourcePrompt,
+            apiUrl, apiKey, model, adapterId: connection.adapterId, temperature, systemPrompt, sourcePrompt, schema,
         });
 
         // Attempt to parse JSON
@@ -377,7 +385,7 @@ export async function handleGenerateOpenAITheme(request: Request, env: WorkerEnv
         }
 
         try {
-            dualTheme = sanitizeDualTheme(JSON.parse(jsonStr));
+            dualTheme = sanitizeDualTheme(expandLightOnlyTheme(JSON.parse(jsonStr)));
         } catch (e) {
             console.error('Failed to parse JSON from AI response:', jsonStr);
             throw new Error('Invalid JSON response from AI');
