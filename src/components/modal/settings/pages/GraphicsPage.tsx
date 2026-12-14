@@ -7,13 +7,14 @@ import { useDesktopSettingsStore } from '../../../../stores/useDesktopSettingsSt
 import { usePlayerChromeSettingsStore } from '../../../../stores/usePlayerChromeSettingsStore';
 import { useThemeSettingsStore } from '../../../../stores/useThemeSettingsStore';
 import { useVisualizerSettingsStore } from '../../../../stores/useVisualizerSettingsStore';
+import { LANDSCAPE_COVER_SCALE_MAX, LANDSCAPE_COVER_SCALE_MIN, usePerformanceSettingsStore } from '../../../../stores/usePerformanceSettingsStore';
 import type { LyricAntialias } from '../../../../types';
 import { VISUALIZER_FRAME_RATE_OPTIONS } from '../../../../utils/frameRateLimiter';
 import { LYRIC_RENDER_SCALES } from '../../../../utils/lyricRenderQuality';
 import { lyricAntialiasChoices, lyricRenderScaleChoices } from '../../../visualizer/renderQuality/LyricRenderQualityRows';
 import { NATIVE_BLUR_SUPPORTED } from '../../../../utils/nativeBlurSupport';
 import { openPerfCheck } from '../../../perfCheck/openPerfCheck';
-import { Button, Group, Link, Reveal, Row, Segmented, Toggle, option, useSettingsKitTheme, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
+import { Button, Group, Link, Reveal, Row, Segmented, Slider, Toggle, option, useSettingsKitTheme, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
 import { GpuPreferenceRow } from './graphics/GpuPreferenceRow';
 import { useSettingsPage } from './settingsPageContext';
 
@@ -49,6 +50,10 @@ const O = {
     lyricAntialias: option(PERFORMANCE, 'lyricAntialias', 'options.lyricAntialias'),
     backgroundThrottling: option(PERFORMANCE, 'backgroundThrottling', 'options.backgroundThrottling', { electronOnly: true }),
     glowFix: option(PERFORMANCE, 'glowBlurQuantize', 'options.glowBlurQuantize'),
+    landscapeCoverFit: option(PERFORMANCE, 'landscapeCoverFit', 'options.landscapeCoverFit'),
+    landscapeCoverScale: option(PERFORMANCE, 'landscapeCoverScale', 'options.landscapeCoverScale'),
+    prefetchNearby: option(PERFORMANCE, 'prefetchNearbySongs', 'options.prefetchNearbySongs'),
+    backdropBlur: option(PERFORMANCE, 'disableBackdropBlur', 'options.disableBackdropBlur'),
     gpuPreference: option(PERFORMANCE, 'gpuPreference', 'options.gpuPreference', { electronOnly: true, available: () => IS_WINDOWS_DESKTOP }),
     followSystem: option(MOTION, 'reduceMotionFollowSystem', 'options.reduceMotionFollowSystem'),
 };
@@ -91,6 +96,16 @@ const GraphicsPage: React.FC = () => {
         setGlowFix: state.handleToggleGlowBlurQuantize,
         renderQuality: state.lyricRenderQuality,
         setRenderQuality: state.handleSetLyricRenderQuality,
+    })));
+    const performance = usePerformanceSettingsStore(useShallow(state => ({
+        landscapeCoverFit: state.landscapeCoverFit,
+        landscapeCoverScale: state.landscapeCoverScale,
+        prefetchNearby: state.prefetchNearbySongsEnabled,
+        disableBackdropBlur: state.disableBackdropBlur,
+        setLandscapeCoverFit: state.setLandscapeCoverFit,
+        setLandscapeCoverScale: state.setLandscapeCoverScale,
+        setPrefetchNearby: state.setPrefetchNearbySongsEnabled,
+        setDisableBackdropBlur: state.setDisableBackdropBlur,
     })));
     const motion = useMotionSettingsStore(useShallow(state => ({
         surfaces: state.reducedMotionSurfaces,
@@ -177,6 +192,27 @@ const GraphicsPage: React.FC = () => {
                     )}
                 >
                     <Toggle checked={visualizer.glowFix} onChange={visualizer.setGlowFix} />
+                </Row>
+                <Row option={O.landscapeCoverFit} hint={t('options.landscapeCoverFitDesc')}>
+                    <Toggle checked={performance.landscapeCoverFit} onChange={performance.setLandscapeCoverFit} />
+                </Row>
+                <Reveal when={performance.landscapeCoverFit}>
+                    <Row sub option={O.landscapeCoverScale}>
+                        <Slider
+                            value={performance.landscapeCoverScale}
+                            min={LANDSCAPE_COVER_SCALE_MIN}
+                            max={LANDSCAPE_COVER_SCALE_MAX}
+                            step={5}
+                            format={value => `${value}%`}
+                            onChange={performance.setLandscapeCoverScale}
+                        />
+                    </Row>
+                </Reveal>
+                <Row option={O.prefetchNearby} hint={t('options.prefetchNearbySongsDesc')}>
+                    <Toggle checked={performance.prefetchNearby} onChange={performance.setPrefetchNearby} />
+                </Row>
+                <Row option={O.backdropBlur} hint={t('options.disableBackdropBlurDesc')}>
+                    <Toggle checked={performance.disableBackdropBlur} onChange={performance.setDisableBackdropBlur} />
                 </Row>
                 {IS_WINDOWS_DESKTOP && <GpuPreferenceRow option={O.gpuPreference} />}
             </Group>
