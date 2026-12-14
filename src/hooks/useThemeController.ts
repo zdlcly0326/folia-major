@@ -35,6 +35,7 @@ import {
 } from './themeControllerState';
 import { getPlaybackSongKey } from '../utils/appPlaybackGuards';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
+import { useAiGenerationSettingsStore } from '../stores/useAiGenerationSettingsStore';
 import { setStatusMessage as setStatusMsg } from '../stores/useStatusMessageStore';
 import { endThemeOverrideForUserChoice, useThemeOverrideStore } from '../stores/useThemeOverrideStore';
 import { useStableCallbacks } from './useStableCallbacks';
@@ -719,8 +720,10 @@ export function useThemeController({
         setStatusMsg({ type: 'info', text: t('status.generatingTheme'), channel: 'song-theme' });
         try {
             // The cover source never touches the model, so it also never needs a lyric prompt:
-            // an instrumental with no title still gets a theme from its artwork.
-            if (themeGenerationSource === 'cover') {
+            // an instrumental with no title still gets a theme from its artwork. The AI generation
+            // switch (AI 服务 settings) takes the same path: off means no model call at all.
+            if (themeGenerationSource === 'cover'
+                || !useAiGenerationSettingsStore.getState().aiThemeGenerationEnabled) {
                 return await applyCoverDerivedTheme(
                     currentSong,
                     shouldApply,
