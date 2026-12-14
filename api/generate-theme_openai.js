@@ -306,15 +306,16 @@ export default async function handler(req) {
                 headers: { 'Content-Type': 'application/json' },
             });
         }
-        const apiKey = process.env.OPENAI_API_KEY;
+        const webConn = body.webAiConnection?.apiKey ? body.webAiConnection : null;
+        const apiKey = webConn?.apiKey || process.env.OPENAI_API_KEY;
         // The provider comes from the address's host, the same registry the desktop uses; this
         // route speaks only the OpenAI-compatible protocol, so anything else is the custom adapter.
         const connection = resolveAiConnection({
             AI_PROVIDER: 'openai',
-            OPENAI_API_URL: process.env.OPENAI_API_URL,
-            OPENAI_API_MODEL: process.env.OPENAI_API_MODEL,
+            OPENAI_API_URL: webConn?.apiUrl || process.env.OPENAI_API_URL,
+            OPENAI_API_MODEL: webConn?.model || process.env.OPENAI_API_MODEL,
         }, { protocols: ['openai'] });
-        const apiUrl = normalizeOpenAIChatCompletionsUrl(process.env.OPENAI_API_URL);
+        const apiUrl = normalizeOpenAIChatCompletionsUrl(webConn?.apiUrl || process.env.OPENAI_API_URL);
         const model = connection.model;
         const configuredTemperature = Number.parseFloat(process.env.OPENAI_API_TEMPERATURE?.trim() || '');
         const temperature = Number.isFinite(configuredTemperature) && configuredTemperature >= 0 && configuredTemperature <= 2
