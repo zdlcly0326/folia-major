@@ -313,6 +313,16 @@ export const SETTING_DESTINATIONS: Readonly<Record<string, SettingDestination>> 
     // decision): the web OBS page cannot read this machine's settings, so they travel here only.
     'visualizer_frame_rate': bundle('graphics', 'string', { note: "the canvas frame cap: 'off', 60, 90 or 120", notInConfig: `OBS 的浏览器源按 OBS 自己设的帧率渲染，页面里的上限基本不起作用${OBS_RULE}` }),
     'visualizer_glow_blur_quantize': bundle('graphics', 'boolean', { notInConfig: `性能开关，开和关看起来几乎一样${OBS_RULE}` }),
+    'landscape_cover_fit': bundle('graphics', 'boolean'),
+    'landscape_cover_scale': bundle('graphics', 'number'),
+    'prefetch_nearby_songs': bundle('graphics', 'boolean'),
+    'disable_backdrop_blur': bundle('graphics', 'boolean'),
+
+    // AI 生成：开关与自定义提示词随全部设置走，不进外观配置码（OBS 页面不生成主题）。
+    'ai_theme_generation_enabled': bundle('integration', 'boolean'),
+    'ai_theme_light_only': bundle('integration', 'boolean'),
+    'ai_custom_theme_prompt': bundle('integration', 'string'),
+    'ai_custom_segmentation_prompt': bundle('integration', 'string'),
 
     // 模组：mod_system_enabled is the main process's switch (same snapshot as the tray switches),
     // so it is excluded too. What is left is the market's background update check, a preference of
