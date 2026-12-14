@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { sanitizeDualTheme } from "../shared/themeSanitizer.mjs";
+import { expandLightOnlyTheme, lightOnlyThemeSchema, readAiGenerationOptions, resolveThemeSystemPrompt } from "../shared/aiGenerationOptions.mjs";
 
 // 当前文件：Vercel Google GenAI 主题生成函数的 TypeScript 源文件。
 const THEME_GENERATION_PROMPT_PREFIX = `Analyze the mood of the provided song source text and generate TWO visual theme configurations for a music player - one for LIGHT mode and one for DARK mode.
@@ -60,44 +61,7 @@ const buildThemeSourcePrompt = (snippet: string, isPureMusic: boolean, songTitle
 ${isPureMusic && songTitle ? `Song title: ${songTitle}\n` : ''}Source snippet:
 ${snippet}`;
 
-export default async function handler(req: any, res: any) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method Not Allowed' });
-  }
-
-  try {
-    const { lyricsText, isPureMusic = false, songTitle } = req.body;
-
-    if (!lyricsText) {
-      return res.status(400).json({ error: 'Missing lyricsText' });
-    }
-
-    const apiKey = process.env.GEMINI_API_KEY;
-
-    if (!apiKey) {
-      console.error("Gemini API Key is missing in server environment.");
-      return res.status(500).json({ error: 'Server configuration error' });
-    }
-
-    const ai = new GoogleGenAI({ apiKey });
-
-    // Limit text to avoid token limits if lyrics are huge
-    const snippet = lyricsText.slice(0, 2000);
-
-    const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: buildThemeSourcePrompt(snippet, isPureMusic, songTitle) },
-          ],
-        },
-      ],
-      config: {
-        systemInstruction: THEME_GENERATION_PROMPT_PREFIX,
-        responseMimeType: "application/json",
-        responseSchema: {
+const THEME_RESPONSE_SCHEMA = {
           type: Type.OBJECT,
           properties: {
             light: {
@@ -162,8 +126,47 @@ export default async function handler(req: any, res: any) {
             },
           },
           required: ["light", "dark"],
-        }
-      }
+        };
+
+export default async function handler(req: any, res: any) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method Not Allowed' });
+  }
+
+  try {
+    const { lyricsText, isPureMusic = false, songTitle } = req.body;
+    const generationOptions = readAiGenerationOptions(req.body);
+
+    if (!lyricsText) {
+      return res.status(400).json({ error: 'Missing lyricsText' });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+
+    if (!apiKey) {
+      console.error("Gemini API Key is missing in server environment.");
+      return res.status(500).json({ error: 'Server configuration error' });
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+
+    // Limit text to avoid token limits if lyrics are huge
+    const snippet = lyricsText.slice(0, 2000);
+
+    const response = await ai.models.generateContent({
+      model: "gemini-3-flash-preview",
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: buildThemeSourcePrompt(snippet, isPureMusic, songTitle) },
+          ],
+        },
+      ],
+      config: {
+        systemInstruction: resolveThemeSystemPrompt(THEME_GENERATION_PROMPT_PREFIX, generationOptions),
+        responseMimeType: "application/json",
+        responseSchema: generationOptions.lightOnlyTheme ? lightOnlyThemeSchema(THEME_RESPONSE_SCHEMA) : THEME_RESPONSE_SCHEMA,      }
     });
 
     const jsonText = response.text;
@@ -171,7 +174,7 @@ export default async function handler(req: any, res: any) {
       throw new Error("Failed to generate theme JSON");
     }
 
-    const dualTheme = sanitizeDualTheme(JSON.parse(jsonText));
+    const dualTheme = sanitizeDualTheme(expandLightOnlyTheme(JSON.parse(jsonText)));
 
     // Force fixed properties for both themes
     dualTheme.light.fontStyle = 'sans';

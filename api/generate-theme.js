@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { sanitizeDualTheme } from "../shared/themeSanitizer.mjs";
+import { expandLightOnlyTheme, lightOnlyThemeSchema, readAiGenerationOptions, resolveThemeSystemPrompt } from "../shared/aiGenerationOptions.mjs";
 // 当前文件：Vercel Google GenAI 主题生成函数的 TypeScript 源文件。
 const THEME_GENERATION_PROMPT_PREFIX = `Analyze the mood of the provided song source text and generate TWO visual theme configurations for a music player - one for LIGHT mode and one for DARK mode.
 
@@ -57,12 +58,79 @@ Return one JSON object with required "light" and "dark" objects. Each theme obje
 const buildThemeSourcePrompt = (snippet, isPureMusic, songTitle) => `Pure instrumental: ${isPureMusic ? 'yes' : 'no'}
 ${isPureMusic && songTitle ? `Song title: ${songTitle}\n` : ''}Source snippet:
 ${snippet}`;
+const THEME_RESPONSE_SCHEMA = {
+    type: Type.OBJECT,
+    properties: {
+        light: {
+            type: Type.OBJECT,
+            description: "Theme optimized for light/daylight mode",
+            properties: {
+                name: { type: Type.STRING, description: "A creative name for this light theme in Chinese, strictly limited to 10 characters or less" },
+                description: { type: Type.STRING, description: "A creative 1-sentence description of the mood or visual concept in Chinese, strictly limited to 15 to 30 Chinese characters" },
+                backgroundColor: { type: Type.STRING, description: "Hex code for light background (whites, creams, pastels)" },
+                primaryColor: { type: Type.STRING, description: "Hex code for main text (dark color for contrast)" },
+                accentColor: { type: Type.STRING, description: "Hex code for highlighted text/effects" },
+                secondaryColor: { type: Type.STRING, description: "Hex code for secondary elements (must contrast with light bg)" },
+                wordColors: {
+                    type: Type.ARRAY,
+                    description: "List of exact emotional standalone words from the source text and their specific colors; Latin-script words must not contain punctuation or spaces",
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            word: { type: Type.STRING },
+                            color: { type: Type.STRING },
+                        },
+                        required: ["word", "color"],
+                    },
+                },
+                lyricsIcons: {
+                    type: Type.ARRAY,
+                    description: "List of Lucide icon names related to the source text",
+                    items: { type: Type.STRING }
+                },
+            },
+            required: ["name", "backgroundColor", "primaryColor", "accentColor", "secondaryColor"],
+        },
+        dark: {
+            type: Type.OBJECT,
+            description: "Theme optimized for dark/midnight mode",
+            properties: {
+                name: { type: Type.STRING, description: "A creative name for this dark theme in Chinese, strictly limited to 10 characters or less" },
+                description: { type: Type.STRING, description: "A creative 1-sentence description of the mood or visual concept in Chinese, strictly limited to 15 to 30 Chinese characters" },
+                backgroundColor: { type: Type.STRING, description: "Hex code for dark background (deep colors)" },
+                primaryColor: { type: Type.STRING, description: "Hex code for main text (light color for contrast)" },
+                accentColor: { type: Type.STRING, description: "Hex code for highlighted text/effects" },
+                secondaryColor: { type: Type.STRING, description: "Hex code for secondary elements (must contrast with dark bg)" },
+                wordColors: {
+                    type: Type.ARRAY,
+                    description: "List of exact emotional standalone words from the source text and their specific colors; Latin-script words must not contain punctuation or spaces",
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            word: { type: Type.STRING },
+                            color: { type: Type.STRING },
+                        },
+                        required: ["word", "color"],
+                    },
+                },
+                lyricsIcons: {
+                    type: Type.ARRAY,
+                    description: "List of Lucide icon names related to the source text",
+                    items: { type: Type.STRING }
+                },
+            },
+            required: ["name", "backgroundColor", "primaryColor", "accentColor", "secondaryColor"],
+        },
+    },
+    required: ["light", "dark"],
+};
 export default async function handler(req, res) {
     if (req.method !== 'POST') {
         return res.status(405).json({ error: 'Method Not Allowed' });
     }
     try {
         const { lyricsText, isPureMusic = false, songTitle } = req.body;
+        const generationOptions = readAiGenerationOptions(req.body);
         if (!lyricsText) {
             return res.status(400).json({ error: 'Missing lyricsText' });
         }
@@ -85,81 +153,16 @@ export default async function handler(req, res) {
                 },
             ],
             config: {
-                systemInstruction: THEME_GENERATION_PROMPT_PREFIX,
+                systemInstruction: resolveThemeSystemPrompt(THEME_GENERATION_PROMPT_PREFIX, generationOptions),
                 responseMimeType: "application/json",
-                responseSchema: {
-                    type: Type.OBJECT,
-                    properties: {
-                        light: {
-                            type: Type.OBJECT,
-                            description: "Theme optimized for light/daylight mode",
-                            properties: {
-                                name: { type: Type.STRING, description: "A creative name for this light theme in Chinese, strictly limited to 10 characters or less" },
-                                description: { type: Type.STRING, description: "A creative 1-sentence description of the mood or visual concept in Chinese, strictly limited to 15 to 30 Chinese characters" },
-                                backgroundColor: { type: Type.STRING, description: "Hex code for light background (whites, creams, pastels)" },
-                                primaryColor: { type: Type.STRING, description: "Hex code for main text (dark color for contrast)" },
-                                accentColor: { type: Type.STRING, description: "Hex code for highlighted text/effects" },
-                                secondaryColor: { type: Type.STRING, description: "Hex code for secondary elements (must contrast with light bg)" },
-                                wordColors: {
-                                    type: Type.ARRAY,
-                                    description: "List of exact emotional standalone words from the source text and their specific colors; Latin-script words must not contain punctuation or spaces",
-                                    items: {
-                                        type: Type.OBJECT,
-                                        properties: {
-                                            word: { type: Type.STRING },
-                                            color: { type: Type.STRING },
-                                        },
-                                        required: ["word", "color"],
-                                    },
-                                },
-                                lyricsIcons: {
-                                    type: Type.ARRAY,
-                                    description: "List of Lucide icon names related to the source text",
-                                    items: { type: Type.STRING }
-                                },
-                            },
-                            required: ["name", "backgroundColor", "primaryColor", "accentColor", "secondaryColor"],
-                        },
-                        dark: {
-                            type: Type.OBJECT,
-                            description: "Theme optimized for dark/midnight mode",
-                            properties: {
-                                name: { type: Type.STRING, description: "A creative name for this dark theme in Chinese, strictly limited to 10 characters or less" },
-                                description: { type: Type.STRING, description: "A creative 1-sentence description of the mood or visual concept in Chinese, strictly limited to 15 to 30 Chinese characters" },
-                                backgroundColor: { type: Type.STRING, description: "Hex code for dark background (deep colors)" },
-                                primaryColor: { type: Type.STRING, description: "Hex code for main text (light color for contrast)" },
-                                accentColor: { type: Type.STRING, description: "Hex code for highlighted text/effects" },
-                                secondaryColor: { type: Type.STRING, description: "Hex code for secondary elements (must contrast with dark bg)" },
-                                wordColors: {
-                                    type: Type.ARRAY,
-                                    description: "List of exact emotional standalone words from the source text and their specific colors; Latin-script words must not contain punctuation or spaces",
-                                    items: {
-                                        type: Type.OBJECT,
-                                        properties: {
-                                            word: { type: Type.STRING },
-                                            color: { type: Type.STRING },
-                                        },
-                                        required: ["word", "color"],
-                                    },
-                                },
-                                lyricsIcons: {
-                                    type: Type.ARRAY,
-                                    description: "List of Lucide icon names related to the source text",
-                                    items: { type: Type.STRING }
-                                },
-                            },
-                            required: ["name", "backgroundColor", "primaryColor", "accentColor", "secondaryColor"],
-                        },
-                    },
-                    required: ["light", "dark"],
-                }
+                responseSchema: generationOptions.lightOnlyTheme ? lightOnlyThemeSchema(THEME_RESPONSE_SCHEMA) : THEME_RESPONSE_SCHEMA,
             }
         });
         const jsonText = response.text;
         if (!jsonText) {
             throw new Error("Failed to generate theme JSON");
         }
-        const dualTheme = sanitizeDualTheme(JSON.parse(jsonText));
+        const dualTheme = sanitizeDualTheme(expandLightOnlyTheme(JSON.parse(jsonText)));
         // Force fixed properties for both themes
         dualTheme.light.fontStyle = 'sans';
         dualTheme.light.provider = 'Google Gemini';
