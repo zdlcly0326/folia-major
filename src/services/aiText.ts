@@ -2,6 +2,7 @@ import { DualTheme } from "../types";
 import { applyStoredAnimationIntensityToDualTheme } from "./themePreferences";
 import { sanitizeDualTheme } from "./themeSanitizer";
 import { getWebAiProvider, type WebAiProvider } from "./runtimeConfig";
+import { readAiGenerationRequestOptions } from '../stores/useAiGenerationSettingsStore';
 export {
   AI_PROVIDER_PRESETS,
   inferAiProviderFromUrl,
@@ -70,9 +71,12 @@ export const generateThemeFromLyrics = async (
   options?: { isPureMusic?: boolean; songTitle?: string }
 ): Promise<DualTheme> => {
   try {
+    // The listener's generation options (light-only, custom prompts) ride along on both paths;
+    // each runtime applies them where it builds the model request.
+    const generationOptions = readAiGenerationRequestOptions();
     // Check if running in Electron environment
     if ((window as any).electron && typeof (window as any).electron.generateTheme === 'function') {
-      const dualTheme = await (window as any).electron.generateTheme(lyricsText, options);
+      const dualTheme = await (window as any).electron.generateTheme(lyricsText, { ...options, ...generationOptions });
       return sanitizeDualTheme(dualTheme);
     }
 
@@ -81,7 +85,7 @@ export const generateThemeFromLyrics = async (
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ lyricsText, ...options }),
+      body: JSON.stringify({ lyricsText, ...options, ...generationOptions }),
     });
 
     if (!response.ok) {
@@ -130,7 +134,7 @@ export const generateObsThemeFromLyrics = async (
 };
 
 type SegmentationBridge = {
-  segmentLyrics?: (lines: string[]) => Promise<string[][]>;
+  segmentLyrics?: (lines: string[], options?: { customSegmentationPrompt?: string }) => Promise<string[][]>;
 };
 
 const getSegmentationBridge = (): SegmentationBridge | null => {
@@ -152,15 +156,16 @@ export const isLyricSegmentationAiAvailable = (): boolean => (
  * cancelled.
  */
 export const requestLyricSegmentation = async (lines: string[], signal?: AbortSignal): Promise<unknown> => {
+  const { customSegmentationPrompt } = readAiGenerationRequestOptions();
   const bridge = getSegmentationBridge();
   if (bridge?.segmentLyrics) {
-    return bridge.segmentLyrics(lines);
+    return bridge.segmentLyrics(lines, { customSegmentationPrompt });
   }
 
   const response = await fetch(SEGMENTATION_ROUTE, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ lines }),
+    body: JSON.stringify({ lines, customSegmentationPrompt }),
     signal,
   });
 
