@@ -127,6 +127,14 @@ const { createApprovedMpvPathStore, isReservedHifiSettingKey } = require('./hifi
 const { registerMprisIpc } = require('./hifi/mpris/mprisIpc.cjs');
 const { sanitizeDualTheme: sanitizeGeneratedDualTheme } = require('../shared/themeSanitizer.cjs');
 const {
+  expandLightOnlyTheme,
+  lightOnlyThemeSchema,
+  readAiGenerationOptions,
+  resolveSegmentationSystemPrompt,
+  resolveThemeSystemPrompt,
+  themeSchemaPromptSuffix,
+} = require('../shared/aiGenerationOptions.cjs');
+const {
   aiProviderLabel,
   runAiConnectionTest,
   runAiJsonCompletion,
@@ -8167,6 +8175,11 @@ ipcMain.handle('lyric-proxy-fetch', async (event, url, init) => {
 ipcMain.handle('generate-theme', firstParty('generate-theme', async (event, lyricsText, options = {}) => {
   try {
     const { isPureMusic = false, songTitle } = options;
+    const generationOptions = readAiGenerationOptions(options);
+    const themeSchema = generationOptions.lightOnlyTheme ? lightOnlyThemeSchema(THEME_JSON_SCHEMA) : THEME_JSON_SCHEMA;
+    const themeSystemPrompt = generationOptions.customThemePrompt || generationOptions.lightOnlyTheme
+      ? `${resolveThemeSystemPrompt(buildThemeSystemPrompt(false), generationOptions)}${themeSchemaPromptSuffix(themeSchema)}`
+      : buildThemeSystemPrompt(true);
     const provider = store.get('AI_PROVIDER') || 'gemini';
     const useSystemProxy = store.get('USE_SYSTEM_PROXY_FOR_AI') || false;
     const customFetch = (url, options) => fetchWithOptionalSystemProxy(url, options, useSystemProxy);
@@ -8175,14 +8188,14 @@ ipcMain.handle('generate-theme', firstParty('generate-theme', async (event, lyri
     let dualTheme = null;
 
     if (provider === 'openai') {
-      const systemPrompt = buildThemeSystemPrompt(true);
+      const systemPrompt = themeSystemPrompt;
       const sourcePrompt = buildThemeSourcePrompt(snippet, isPureMusic, songTitle);
       const content = await runAiJsonCompletion({
         store: aiCredentials.settingsView,
         task: 'theme',
         systemPrompt,
         sourcePrompt,
-        schema: THEME_JSON_SCHEMA,
+        schema: themeSchema,
         schemaName: THEME_JSON_SCHEMA_NAME,
         customFetch,
         answerTokens: THEME_MAX_OUTPUT_TOKENS,
@@ -8192,25 +8205,25 @@ ipcMain.handle('generate-theme', firstParty('generate-theme', async (event, lyri
       if (jsonStr.startsWith('```')) {
         jsonStr = jsonStr.replace(/^```(json)?\n/, '').replace(/\n```$/, '');
       }
-      dualTheme = sanitizeGeneratedDualTheme(JSON.parse(jsonStr));
+      dualTheme = sanitizeGeneratedDualTheme(expandLightOnlyTheme(JSON.parse(jsonStr)));
 
       const providerLabel = await aiProviderLabel(aiCredentials.settingsView);
       dualTheme.light.provider = providerLabel;
       dualTheme.dark.provider = providerLabel;
 
     } else {
-      const systemPrompt = buildThemeSystemPrompt(true);
+      const systemPrompt = themeSystemPrompt;
       const sourcePrompt = buildThemeSourcePrompt(snippet, isPureMusic, songTitle);
       // The key is read through the credential store's view (decrypted in the main process only);
       // runGeminiThemeCompletion throws when it is not configured.
-      dualTheme = sanitizeGeneratedDualTheme(await runGeminiThemeCompletion({
+      dualTheme = sanitizeGeneratedDualTheme(expandLightOnlyTheme(await runGeminiThemeCompletion({
         store: aiCredentials.settingsView,
         systemPrompt,
         sourcePrompt,
-        responseSchema: getGeminiResponseSchema(),
+        responseSchema: generationOptions.lightOnlyTheme ? lightOnlyThemeSchema(getGeminiResponseSchema()) : getGeminiResponseSchema(),
         answerTokens: THEME_MAX_OUTPUT_TOKENS,
         customFetch
-      }));
+      })));
 
       dualTheme.light.provider = 'Google Gemini (Local)';
       dualTheme.dark.provider = 'Google Gemini (Local)';
@@ -8261,7 +8274,7 @@ ipcMain.handle('ai-test-connection', async (event, payload) => {
 // Word-segments the current song's lyric lines with whichever model the user configured. Shares
 // its prompt with the web handlers and with the client's copy-to-a-model-site path through
 // shared/lyricSegmentationPrompt.cjs, so all four routes ask for exactly the same thing.
-ipcMain.handle('segment-lyrics', firstParty('segment-lyrics', async (event, lines) => {
+ipcMain.handle('segment-lyrics', firstParty('segment-lyrics', async (event, lines, options) => {
   // Held outside the try so the failure path can print what the model actually said. Without it a
   // rejected response gives the user a stack trace and nothing to act on.
   let rawResponse = null;
@@ -8283,7 +8296,7 @@ ipcMain.handle('segment-lyrics', firstParty('segment-lyrics', async (event, line
       // task is what tells each provider's adapter to switch reasoning off (on Gemini, the zero
       // thinking budget of SEGMENTATION_GEMINI_GENERATION_CONFIG).
       task: 'segmentation',
-      systemPrompt: buildSegmentationSystemPrompt(),
+      systemPrompt: resolveSegmentationSystemPrompt(buildSegmentationSystemPrompt(), readAiGenerationOptions(options)),
       sourcePrompt: buildSegmentationSourcePrompt(sourceLines),
       schema: SEGMENTATION_JSON_SCHEMA,
       schemaName: SEGMENTATION_SCHEMA_NAME,
